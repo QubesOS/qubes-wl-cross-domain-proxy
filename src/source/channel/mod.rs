@@ -91,6 +91,13 @@ impl ClientChannel {
         drm.ensure_feature(Param::HostVisible)
             .context("Host does not support the host_visible feature")?;
 
+        let has_blob_guest_shareable = drm
+            .ensure_feature(Param::BlobGuestShareable)
+            .inspect_err(|e| {
+                debug!("Host does not support the blob_guest_shareable feature: {e:?}")
+            })
+            .is_ok();
+
         let capset_ids = drm
             .get_param(Param::SupportedCapsetIds)
             .context("Host does not support capsets")?;
@@ -158,7 +165,9 @@ impl ClientChannel {
         let local = ClientConnection::new(local, filters);
         Ok(ClientChannel {
             local,
-            protocol_state: ProtocolState::new(),
+            protocol_state: ProtocolState::new(wayland::HostFeatures {
+                has_blob_guest_shareable,
+            }),
 
             node,
             drm,
