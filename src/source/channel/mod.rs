@@ -88,8 +88,11 @@ impl ClientChannel {
             .context("Host does not support the resource_blob feature")?;
         drm.ensure_feature(Param::ContextInit)
             .context("Host does not support the context_init feature")?;
-        drm.ensure_feature(Param::HostVisible)
-            .context("Host does not support the host_visible feature")?;
+
+        let has_host_visible = drm
+            .ensure_feature(Param::HostVisible)
+            .inspect_err(|e| debug!("Host does not support the host_visible feature: {e:?}"))
+            .is_ok();
 
         let has_blob_guest_shareable = drm
             .ensure_feature(Param::BlobGuestShareable)
@@ -97,6 +100,11 @@ impl ClientChannel {
                 debug!("Host does not support the blob_guest_shareable feature: {e:?}")
             })
             .is_ok();
+
+        if !has_host_visible && !has_blob_guest_shareable {
+            return Err(io::Error::from(ErrorKind::Unsupported))
+                .context("Host supports neither host_visible nor blob_guest_shareable, no way to share memory");
+        }
 
         let capset_ids = drm
             .get_param(Param::SupportedCapsetIds)
@@ -167,6 +175,7 @@ impl ClientChannel {
             local,
             protocol_state: ProtocolState::new(wayland::HostFeatures {
                 has_blob_guest_shareable,
+                has_host_visible,
             }),
 
             node,

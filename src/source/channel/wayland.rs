@@ -41,6 +41,7 @@ struct ImageReqs {
 
 pub struct HostFeatures {
     pub has_blob_guest_shareable: bool,
+    pub has_host_visible: bool,
 }
 
 pub struct ProtocolState {
@@ -242,41 +243,49 @@ impl ProtocolState {
     }
 
     fn create_sharable_blob(
+        host_features: &HostFeatures,
         image_cache: &mut HashMap<ImageReqs, ImageDesc>,
         drm: &impl VirtioDevice,
         query_ring: &Ring,
         size: u32,
     ) -> io::Result<(OwnedFd, Identifier)> {
-        let reqs = ImageReqs {
-            width: size as u32,
-            height: 1,
-            drm_format: DrmFourcc::R8 as u32,
-        };
+        // TODO: add a flag for preferring guest blobs even with host_visible
+        let blob = if host_features.has_host_visible {
+            let reqs = ImageReqs {
+                width: size as u32,
+                height: 1,
+                drm_format: DrmFourcc::R8 as u32,
+            };
 
-        let desc = match image_cache.entry(reqs) {
-            Entry::Occupied(e) => *e.get(),
-            Entry::Vacant(e) => {
-                let desc = query_image(
-                    drm,
-                    query_ring,
-                    size as u32,
-                    1,
-                    DrmFourcc::R8 as u32,
-                    SCANOUT | LINEAR,
-                )
-                .inspect_err(|err| error!("Unable to query host blob parameters: {}", err))?;
-                *e.insert(desc)
-            }
-        };
+            let desc = match image_cache.entry(reqs) {
+                Entry::Occupied(e) => *e.get(),
+                Entry::Vacant(e) => {
+                    let desc = query_image(
+                        drm,
+                        query_ring,
+                        size as u32,
+                        1,
+                        DrmFourcc::R8 as u32,
+                        SCANOUT | LINEAR,
+                    )
+                    .inspect_err(|err| error!("Unable to query host blob parameters: {}", err))?;
+                    *e.insert(desc)
+                }
+            };
 
-        let blob = drm
-            .resource_create_blob(
+            drm.resource_create_blob(
                 desc.host_size as usize,
                 BlobMem::Host3d,
                 BlobFlags::USE_MAPPABLE | BlobFlags::USE_SHARABLE,
                 Some(desc.blob_id as u64),
             )
-            .inspect_err(|err| error!("Unable to create host blob: {}", err))?;
+            .inspect_err(|err| error!("Unable to create host blob: {}", err))?
+        } else if host_features.has_blob_guest_shareable {
+            drm.resource_create_blob(size as usize, BlobMem::Guest, BlobFlags::USE_SHARABLE, None)
+                .inspect_err(|err| error!("Unable to create guest blob with handle: {}", err))?
+        } else {
+            unreachable!()
+        };
 
         let identifier = Identifier {
             type_: CROSS_DOMAIN_ID_TYPE_VIRTGPU_BLOB,
@@ -388,8 +397,13 @@ impl ProtocolState {
         {
             (ShmPoolHandler::ZeroCopy { fd: orig_fd }, identifier)
         } else {
-            let (fd, identifier) =
-                Self::create_sharable_blob(&mut self.image_cache, drm, query_ring, size as u32)?;
+            let (fd, identifier) = Self::create_sharable_blob(
+                &self.host_features,
+                &mut self.image_cache,
+                drm,
+                query_ring,
+                size as u32,
+            )?;
             let handler =
                 ShmPoolHandler::new_copy(orig_fd, fd, identifier.identifier, size as usize)?;
             (handler, identifier)
@@ -483,8 +497,13 @@ impl ProtocolState {
         {
             (ShmPoolHandler::ZeroCopy { fd: orig_fd }, identifier)
         } else {
-            let (fd, identifier) =
-                Self::create_sharable_blob(&mut self.image_cache, drm, query_ring, size as u32)?;
+            let (fd, identifier) = Self::create_sharable_blob(
+                &self.host_features,
+                &mut self.image_cache,
+                drm,
+                query_ring,
+                size as u32,
+            )?;
             let handler =
                 ShmPoolHandler::new_copy(orig_fd, fd, identifier.identifier, size as usize)?;
             if let Some(orig_map) = orig_host_mmap {
