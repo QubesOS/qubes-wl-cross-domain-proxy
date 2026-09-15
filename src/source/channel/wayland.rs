@@ -922,6 +922,16 @@ impl ProtocolState {
                 // into shm, if the wl_buffer is shm-based. Otherwise the capture doesn't update.
                 Some(message)
             }
+            ("wl_seat", "capabilities") if !self.host_features.has_host_visible => {
+                // TODO: Cannot mmap the keymap, use a transfer?
+                let mut msg = message;
+                let Some(Argument::Uint(caps)) = msg.args.first_mut() else {
+                    error!("malformed wl_seat#capabilities");
+                    return None;
+                };
+                *caps &= !2;
+                Some(msg)
+            }
             (_, _) => Some(message),
         }
     }
