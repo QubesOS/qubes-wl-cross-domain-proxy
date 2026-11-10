@@ -425,8 +425,7 @@ impl EventSource for ClientChannel {
                 )
             };
             if len < 0 {
-                return Err(io::Error::from_raw_os_error(-len as i32))
-                    .context("drm device read failed");
+                return Err(io::Error::last_os_error()).context("drm device read failed");
             }
             if len == 0 {
                 return Err(io::Error::from(io::ErrorKind::BrokenPipe)).context("drm device eof");
