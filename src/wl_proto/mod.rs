@@ -255,10 +255,12 @@ impl EventSource for ClientConnection {
                         &msg.args[..]
                     {
                         let Some((interface, max)) = self.globals.get(name) else {
-                            return Err(std::io::ErrorKind::InvalidData.into());
+                            warn!("Wayland connection tried to bind nonexistend global {name}");
+                            return Ok(PostAction::Remove);
                         };
                         if version > max {
-                            return Err(std::io::ErrorKind::InvalidData.into());
+                            warn!("Wayland connection tried to bind global {name} with too-new version {version}");
+                            return Ok(PostAction::Remove);
                         }
                         let object = Object {
                            interface,
@@ -298,6 +300,7 @@ impl EventSource for ClientConnection {
 
                 if let Err(err) = callback(msg, &mut obj) {
                     warn!("Wayland message handler error: {:?}", err);
+                    return Ok(PostAction::Remove);
                 };
             }
 
