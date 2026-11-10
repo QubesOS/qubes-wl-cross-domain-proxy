@@ -456,6 +456,31 @@ impl ProtocolState {
             return Err(io::ErrorKind::InvalidData.into());
         };
 
+        let Some(pool) = self.shm_pools.get(&message.sender_id) else {
+            error!(
+                "wl_shm_pool::create_buffer with nonexistent pool {}",
+                message.sender_id
+            );
+            return Err(io::ErrorKind::InvalidData.into());
+        };
+
+        if offset < 0 || stride < 0 || width < 0 || height < 0 {
+            error!("wl_shm_pool::create_buffer with negative dimensions");
+            return Err(io::ErrorKind::InvalidData.into());
+        };
+
+        if (stride as usize)
+            .saturating_mul(height as usize)
+            .saturating_add(offset as usize)
+            > pool.size
+        {
+            error!(
+                "wl_shm_pool::create_buffer({stride} * {height}) overflows pool {} of size {}",
+                message.sender_id, pool.size
+            );
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+
         self.shm_buffers.insert(
             buffer_id,
             WlShmBuffer {
