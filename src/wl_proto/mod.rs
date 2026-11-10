@@ -12,6 +12,7 @@ use calloop::{
     EventSource, Interest, Poll, PostAction, Readiness, Token, TokenFactory, generic::Generic,
 };
 use log::{info, warn};
+use smallvec::smallvec;
 pub use wayland_server::backend::protocol;
 use wayland_server::backend::protocol::{Argument, Interface, Message, same_interface};
 use wayland_server::protocol::__interfaces::{WL_DISPLAY_INTERFACE, WL_REGISTRY_INTERFACE};
@@ -58,6 +59,7 @@ impl ClientConnection {
     pub fn write_message(&mut self, msg: &Message<u32, OwnedFd>) -> std::io::Result<()> {
         let obj = self.map.find(msg.sender_id).unwrap();
         let desc = obj.interface.events.get(msg.opcode as usize).unwrap();
+        let mut fixed_msg = None;
 
         if same_interface(&obj.interface, &WL_DISPLAY_INTERFACE) && msg.opcode == 1 {
             // wl_display::delete_id(id: uint)
@@ -77,7 +79,7 @@ impl ClientConnection {
                 unreachable!()
             };
 
-            if let Some((interface, version)) = match interface_name.to_str() {
+            if let Some((interface, fixed_version)) = match interface_name.to_str() {
                 Ok(name) => {
                     if self.filters.iter().any(|n| n == name) {
                         info!("Filtering global: {}.", name);
@@ -88,7 +90,18 @@ impl ClientConnection {
                 }
                 Err(_) => None,
             } {
-                self.globals.insert(*id, (interface, version));
+                self.globals.insert(*id, (interface, fixed_version));
+                if fixed_version != *version {
+                    fixed_msg = Some(Message {
+                        sender_id: msg.sender_id,
+                        opcode: msg.opcode,
+                        args: smallvec![
+                            Argument::Uint(*id),
+                            Argument::Str(Some(interface_name.clone())),
+                            Argument::Uint(fixed_version),
+                        ],
+                    });
+                }
             } else {
                 warn!(
                     "Unknown interface {:?}. Hiding global.",
@@ -141,7 +154,7 @@ impl ClientConnection {
             );
         }
 
-        unsafe { self.socket.get_mut() }.write_message(msg)
+        unsafe { self.socket.get_mut() }.write_message(fixed_msg.as_ref().unwrap_or(msg))
     }
 
     pub fn flush(&mut self) -> std::io::Result<()> {
