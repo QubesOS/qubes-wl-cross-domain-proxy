@@ -397,6 +397,7 @@ impl ProtocolState {
                 opcode: 0,
                 args: smallvec![],
             });
+            *self.destructions_to_skip.entry(*buffer_id).or_default() += 1;
             // wl_shm_pool::create_buffer
             messages.push(Message {
                 sender_id: pool_id,
