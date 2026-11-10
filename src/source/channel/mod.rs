@@ -529,7 +529,13 @@ impl EventSource for ClientChannel {
                                 .context("Failed to write message")?;
                         }
                     }
-                    self.local.flush().context("Failed to flush messages")?;
+                    if let Err(err) = self.local.flush() {
+                        if err.kind() == ErrorKind::WouldBlock {
+                            debug!("flush would block, buffering messages");
+                        } else {
+                            return Err(err).context("Failed to flush messages");
+                        }
+                    }
                 }
                 CROSS_DOMAIN_CMD_READ => {
                     let cmd = CrossDomainReadWrite::read_from_bytes(

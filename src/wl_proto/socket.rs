@@ -9,17 +9,19 @@ use std::slice;
 
 use rustix::io::retry_on_intr;
 use rustix::net::{
-    recvmsg, send, sendmsg, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags,
-    SendAncillaryBuffer, SendAncillaryMessage, SendFlags,
+    RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer,
+    SendAncillaryMessage, SendFlags, recvmsg, send, sendmsg,
 };
 
 use super::protocol::{ArgumentType, Message};
-use super::wire::{parse_message, write_to_buffers, MessageParseError, MessageWriteError};
+use super::wire::{MessageParseError, MessageWriteError, parse_message, write_to_buffers};
 
 /// Maximum number of FD that can be sent in a single socket message
 pub const MAX_FDS_OUT: usize = 28;
 /// Maximum number of bytes that can be sent in a single socket message
 pub const MAX_BYTES_OUT: usize = 4096;
+/// Maximum number of bytes that can be buffered in the proxy
+pub const MAX_BUFFER_SIZE: usize = 1024 * 1024;
 
 /*
  * Socket
@@ -207,13 +209,22 @@ impl BufferedSocket {
     // if false is returned, it means there is not enough space
     // in the buffer
     fn attempt_write_message(&mut self, msg: &Message<u32, OwnedFd>) -> IoResult<bool> {
-        match write_to_buffers(msg, self.out_data.get_writable_storage(), &mut self.out_fds) {
-            Ok(bytes_out) => {
-                self.out_data.advance(bytes_out);
-                Ok(true)
+        let fds_len = self.out_fds.len();
+        loop {
+            match write_to_buffers(msg, self.out_data.get_writable_storage(), &mut self.out_fds) {
+                Ok(bytes_out) => {
+                    self.out_data.advance(bytes_out);
+                    return Ok(true);
+                }
+                Err(MessageWriteError::BufferTooSmall) => {
+                    self.out_fds.truncate(fds_len);
+                    if self.out_data.storage.len() > MAX_BUFFER_SIZE {
+                        return Ok(false);
+                    }
+                    self.out_data.increase_capacity();
+                }
+                Err(MessageWriteError::DupFdFailed) => return Err(ErrorKind::Unsupported.into()),
             }
-            Err(MessageWriteError::BufferTooSmall) => Ok(false),
-            Err(MessageWriteError::DupFdFailed) => Err(ErrorKind::Unsupported.into()),
         }
     }
 
@@ -366,6 +377,11 @@ impl<T: Copy + Default> Buffer<T> {
         }
         self.occupied -= self.offset;
         self.offset = 0;
+    }
+
+    fn increase_capacity(&mut self) {
+        let new_len = self.storage.len() * 2;
+        self.storage.resize_with(new_len, Default::default);
     }
 }
 
