@@ -22,6 +22,7 @@ use drm::{
 };
 use drm_sys::drm_event;
 use log::{debug, error, warn};
+use rustix::io::Errno;
 use smallvec::SmallVec;
 use wayland_server::backend::protocol::{Argument, Message};
 use zerocopy::{FromBytes, IntoBytes};
@@ -600,23 +601,21 @@ impl EventSource for ClientChannel {
                     pad: 0,
                 };
 
-                match rustix::io::read(
-                    pipe.as_fd(),
-                    &mut buf[mem::size_of::<CrossDomainReadWrite>()..],
-                ) {
+                match rustix::io::retry_on_intr(|| {
+                    rustix::io::read(
+                        pipe.as_fd(),
+                        &mut buf[mem::size_of::<CrossDomainReadWrite>()..],
+                    )
+                }) {
+                    Ok(0) => cmd.hang_up = 1,
                     Ok(read_bytes) => {
-                        if read_bytes == 0 {
-                            cmd.hang_up = 1;
-                        } else {
-                            cmd.hdr.cmd_size += read_bytes as u16;
-                            cmd.opaque_data_size = read_bytes as u32;
-
-                            if read_bytes < MAX_BYTES_OUT - mem::size_of::<CrossDomainReadWrite>() {
-                                cmd.hang_up = 1;
-                            }
-                        }
+                        cmd.hdr.cmd_size += read_bytes as u16;
+                        cmd.opaque_data_size = read_bytes as u32;
                     }
-                    Err(_) => {
+                    Err(err) => {
+                        if err != Errno::PIPE && err != Errno::BADF {
+                            warn!("Local pipe read returned {err:?}");
+                        }
                         cmd.hang_up = 1;
                     }
                 }
