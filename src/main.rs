@@ -219,7 +219,7 @@ fn main() -> Result<ExitCode, anyhow::Error> {
     {
         use calloop::signals::{Signal, Signals};
 
-        let signals = Signals::new(&[Signal::SIGINT])
+        let signals = Signals::new(&[Signal::SIGINT, Signal::SIGTERM])
             .context("Failed to register interrupt signal handler")?;
         let sig = event_loop.get_signal();
         handle.insert_source(signals, move |_, _, _| {
