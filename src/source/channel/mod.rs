@@ -152,7 +152,7 @@ impl ClientChannel {
 
         poll(&drm, &channel_ring).context("Poll CMD failed")?;
 
-        let drm = Generic::new_with_error(drm, Interest::READ, Mode::Edge);
+        let drm = Generic::new_with_error(drm, Interest::READ, Mode::Level);
         let local = ClientConnection::new(local, filters);
         Ok(ClientChannel {
             local,
