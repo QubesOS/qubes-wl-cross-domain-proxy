@@ -14,7 +14,7 @@ pub struct MmapGuard {
 impl MmapGuard {
     pub fn map_fd(fd: &impl AsRawFd, len: usize, prot: i32) -> io::Result<Self> {
         let ptr = unsafe { libc::mmap(ptr::null_mut(), len, prot, MAP_SHARED, fd.as_raw_fd(), 0) };
-        if ptr.is_null() {
+        if ptr == libc::MAP_FAILED {
             Err(io::ErrorKind::InvalidData.into())
         } else {
             Ok(MmapGuard { ptr, len })
