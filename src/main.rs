@@ -228,6 +228,10 @@ fn main() -> Result<ExitCode, anyhow::Error> {
         })?;
     }
 
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+    }
+
     let mut state = State {
         evlh: handle,
         res: ExitCode::SUCCESS,
