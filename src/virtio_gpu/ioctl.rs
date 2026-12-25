@@ -52,3 +52,8 @@ drm_ioctl!(
     DRM_VIRTGPU_CONTEXT_INIT,
     drm_virtgpu_context_init
 );
+drm_ioctl!(
+    virtgpu_resource_read_blob,
+    DRM_VIRTGPU_RESOURCE_READ_BLOB,
+    drm_virtgpu_resource_read_blob
+);

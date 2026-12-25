@@ -17,7 +17,8 @@ use crate::{
         VIRTGPU_BLOB_MEM_HOST3D_GUEST, VIRTGPU_DRM_CAPSET_CROSS_DOMAIN, VIRTGPU_PARAM_3D_FEATURES,
         VIRTGPU_PARAM_BLOB_ALIGNMENT, VIRTGPU_PARAM_BLOB_GUEST_SHAREABLE,
         VIRTGPU_PARAM_CAPSET_QUERY_FIX, VIRTGPU_PARAM_CONTEXT_INIT, VIRTGPU_PARAM_CROSS_DEVICE,
-        VIRTGPU_PARAM_EXPLICIT_DEBUG_NAME, VIRTGPU_PARAM_HOST_VISIBLE, VIRTGPU_PARAM_RESOURCE_BLOB,
+        VIRTGPU_PARAM_EXPLICIT_DEBUG_NAME, VIRTGPU_PARAM_HOST_VISIBLE,
+        VIRTGPU_PARAM_QUBES_BLOB_READ, VIRTGPU_PARAM_RESOURCE_BLOB,
         VIRTGPU_PARAM_SUPPORTED_CAPSET_IDs, drm_virtgpu_context_init,
         drm_virtgpu_context_set_param, drm_virtgpu_map,
     },
@@ -55,6 +56,8 @@ pub enum Param {
     BlobAlignment = VIRTGPU_PARAM_BLOB_ALIGNMENT as _,
     /// (XXX: NOT UPSTREAM YET) Host handles for guest blob resources
     BlobGuestShareable = VIRTGPU_PARAM_BLOB_GUEST_SHAREABLE as _,
+    /// (XXX: NOT UPSTREAM YET) DRM_VIRTGPU_RESOURCE_READ_BLOB
+    BlobRead = VIRTGPU_PARAM_QUBES_BLOB_READ as _,
 }
 
 pub unsafe trait Capset: Default + Sized {
@@ -171,6 +174,22 @@ pub trait VirtioDevice: drm::control::Device {
                 res_handle: RawResourceHandle::new_unchecked(info.res_handle),
             }
         })
+    }
+
+    fn resource_read_blob(&self, gem: BufferHandle, offset: u64, data: &mut [u8]) -> Result<usize> {
+        let mut info = bindings::drm_virtgpu_resource_read_blob {
+            bo_handle: gem.into(),
+            pad: 0,
+            offset,
+            size: data.len() as u64,
+            data: data.as_mut_ptr() as u64,
+        };
+
+        unsafe {
+            ioctl::virtgpu_resource_read_blob(self.as_fd(), &mut info)?;
+        }
+
+        Ok(info.size as usize)
     }
 
     fn map_offset_for_blob(&self, gem: BufferHandle) -> Result<u64> {

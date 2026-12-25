@@ -3,7 +3,7 @@ use std::{
     io,
     num::NonZero,
     os::fd::{AsFd, OwnedFd},
-    ptr,
+    ptr, slice,
 };
 
 use anyhow::Context;
@@ -12,7 +12,7 @@ use drm_fourcc::DrmFourcc;
 use libc::{PROT_READ, PROT_WRITE};
 use log::{debug, error, warn};
 use rustix::{
-    fs::{FallocateFlags, SealFlags},
+    fs::{FallocateFlags, MemfdFlags, SealFlags},
     param::page_size,
 };
 use smallvec::smallvec;
@@ -42,6 +42,7 @@ struct ImageReqs {
 pub struct HostFeatures {
     pub has_blob_guest_shareable: bool,
     pub has_host_visible: bool,
+    pub has_blob_read: bool,
 }
 
 pub struct ProtocolState {
@@ -299,6 +300,73 @@ impl ProtocolState {
             .inspect_err(|err| error!("Unable to get fd from bo handle: {}", err))?;
 
         Ok((fd, identifier))
+    }
+
+    /// Import a blob resource received from the host as a message attachment.
+    ///
+    /// With host_visible SHM the host blob is exported as a prime fd directly,
+    /// otherwise (if the host supports reading blobs) its contents are copied
+    /// into a locally created memfd.
+    pub fn import_host_blob(
+        &self,
+        drm: &impl VirtioDevice,
+        size: usize,
+        blob_id: u64,
+    ) -> io::Result<OwnedFd> {
+        let read_back = !self.host_features.has_host_visible && self.host_features.has_blob_read;
+
+        let blob = drm
+            .resource_create_blob(
+                size,
+                BlobMem::Host3d,
+                if read_back {
+                    BlobFlags::USE_SHARABLE
+                } else {
+                    BlobFlags::USE_MAPPABLE | BlobFlags::USE_SHARABLE
+                },
+                Some(blob_id),
+            )
+            .inspect_err(|err| error!("Unable to create host blob: {}", err))?;
+
+        if !read_back {
+            let fd = drm
+                .buffer_to_prime_fd(blob.bo_handle, CLOEXEC | RDWR)
+                .inspect_err(|err| error!("Unable to get fd from bo handle: {}", err))?;
+            drm.close_buffer(blob.bo_handle)
+                .inspect_err(|err| error!("Unable to close bo handle: {}", err))?;
+            return Ok(fd);
+        }
+
+        let memfd = rustix::fs::memfd_create(
+            c"host-blob",
+            MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
+        )?;
+        rustix::fs::ftruncate(&memfd, size as u64)?;
+        rustix::fs::fcntl_add_seals(&memfd, SealFlags::GROW | SealFlags::SHRINK)?;
+        let map = MmapGuard::map_fd(&memfd, size, PROT_READ | PROT_WRITE)
+            .inspect_err(|_| error!("Failed to mmap host blob memfd."))?;
+
+        let mut read = 0;
+        while read < size {
+            // SAFETY: the mapping covers `size` bytes and is not accessed elsewhere
+            let data = unsafe {
+                slice::from_raw_parts_mut(map.ptr().byte_add(read).cast::<u8>(), size - read)
+            };
+            let n = drm.resource_read_blob(blob.bo_handle, read as u64, data)?;
+            if n == 0 {
+                break;
+            }
+            read += n;
+        }
+
+        drm.close_buffer(blob.bo_handle)
+            .inspect_err(|err| error!("Unable to close bo handle: {}", err))?;
+
+        if read < size {
+            warn!("Short read of host blob: {read} of {size} bytes");
+        }
+
+        Ok(memfd)
     }
 
     fn import_memfd_via_udmabuf(
@@ -922,7 +990,9 @@ impl ProtocolState {
                 // into shm, if the wl_buffer is shm-based. Otherwise the capture doesn't update.
                 Some(message)
             }
-            ("wl_seat", "capabilities") if !self.host_features.has_host_visible => {
+            ("wl_seat", "capabilities")
+                if !self.host_features.has_host_visible && !self.host_features.has_blob_read =>
+            {
                 // TODO: Cannot mmap the keymap, use a transfer?
                 let mut msg = message;
                 let Some(Argument::Uint(caps)) = msg.args.first_mut() else {

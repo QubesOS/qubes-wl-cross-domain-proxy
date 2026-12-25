@@ -101,6 +101,11 @@ impl ClientChannel {
             })
             .is_ok();
 
+        let has_blob_read = drm
+            .ensure_feature(Param::BlobRead)
+            .inspect_err(|e| debug!("Host does not support the blob_read feature: {e:?}"))
+            .is_ok();
+
         if !has_host_visible && !has_blob_guest_shareable {
             return Err(io::Error::from(ErrorKind::Unsupported))
                 .context("Host supports neither host_visible nor blob_guest_shareable, no way to share memory");
@@ -176,6 +181,7 @@ impl ClientChannel {
             protocol_state: ProtocolState::new(wayland::HostFeatures {
                 has_blob_guest_shareable,
                 has_host_visible,
+                has_blob_read,
             }),
 
             node,
@@ -481,23 +487,14 @@ impl EventSource for ClientChannel {
                     for i in 0..(cmd.num_identifiers as usize) {
                         match cmd.identifier_types[i] {
                             CROSS_DOMAIN_ID_TYPE_VIRTGPU_BLOB => {
-                                let blob = drm
-                                    .resource_create_blob(
+                                let fd = self
+                                    .protocol_state
+                                    .import_host_blob(
+                                        drm,
                                         cmd.identifier_sizes[i] as usize,
-                                        BlobMem::Host3d,
-                                        BlobFlags::USE_MAPPABLE | BlobFlags::USE_SHARABLE,
-                                        Some(cmd.identifiers[i] as u64),
+                                        cmd.identifiers[i] as u64,
                                     )
-                                    .context("create_blob on CMD_RECEIVE failed")?;
-                                let fd = drm
-                                    .buffer_to_prime_fd(
-                                        blob.bo_handle,
-                                        drm_sys::DRM_CLOEXEC | drm_sys::DRM_RDWR,
-                                    )
-                                    .context("GEM to FD failed")?;
-                                drm.close_buffer(blob.bo_handle)
-                                    .context("Close buffer failed")?;
-
+                                    .context("Failed to import host blob on CMD_RECEIVE")?;
                                 fds.push(fd);
                             }
                             CROSS_DOMAIN_ID_TYPE_WRITE_PIPE => {

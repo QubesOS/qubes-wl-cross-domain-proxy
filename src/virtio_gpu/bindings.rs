@@ -89,6 +89,7 @@ pub const DRM_VIRTGPU_WAIT: u32 = 8;
 pub const DRM_VIRTGPU_GET_CAPS: u32 = 9;
 pub const DRM_VIRTGPU_RESOURCE_CREATE_BLOB: u32 = 10;
 pub const DRM_VIRTGPU_CONTEXT_INIT: u32 = 11;
+pub const DRM_VIRTGPU_RESOURCE_READ_BLOB: u32 = 12;
 pub const VIRTGPU_EXECBUF_FENCE_FD_IN: u32 = 1;
 pub const VIRTGPU_EXECBUF_FENCE_FD_OUT: u32 = 2;
 pub const VIRTGPU_EXECBUF_RING_IDX: u32 = 4;
@@ -105,6 +106,7 @@ pub const VIRTGPU_PARAM_SUPPORTED_CAPSET_IDs: u32 = 7;
 pub const VIRTGPU_PARAM_EXPLICIT_DEBUG_NAME: u32 = 8;
 pub const VIRTGPU_PARAM_BLOB_ALIGNMENT: u32 = 9;
 pub const VIRTGPU_PARAM_BLOB_GUEST_SHAREABLE: u32 = 10;
+pub const VIRTGPU_PARAM_QUBES_BLOB_READ: u32 = 11;
 pub const VIRTGPU_WAIT_NOWAIT: u32 = 1;
 pub const VIRTGPU_DRM_CAPSET_VIRGL: u32 = 1;
 pub const VIRTGPU_DRM_CAPSET_VIRGL2: u32 = 2;
@@ -723,6 +725,32 @@ const _: () = {
         [::std::mem::offset_of!(drm_virtgpu_resource_create_blob, cmd) - 32usize];
     ["Offset of field: drm_virtgpu_resource_create_blob::blob_id"]
         [::std::mem::offset_of!(drm_virtgpu_resource_create_blob, blob_id) - 40usize];
+};
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct drm_virtgpu_resource_read_blob {
+    pub bo_handle: __u32,
+    pub pad: __u32,
+    pub offset: __u64,
+    pub size: __u64,
+    pub data: __u64,
+}
+#[allow(clippy::unnecessary_operation, clippy::identity_op)]
+const _: () = {
+    ["Size of drm_virtgpu_resource_read_blob"]
+        [::std::mem::size_of::<drm_virtgpu_resource_read_blob>() - 32usize];
+    ["Alignment of drm_virtgpu_resource_read_blob"]
+        [::std::mem::align_of::<drm_virtgpu_resource_read_blob>() - 8usize];
+    ["Offset of field: drm_virtgpu_resource_read_blob::bo_handle"]
+        [::std::mem::offset_of!(drm_virtgpu_resource_read_blob, bo_handle) - 0usize];
+    ["Offset of field: drm_virtgpu_resource_read_blob::pad"]
+        [::std::mem::offset_of!(drm_virtgpu_resource_read_blob, pad) - 4usize];
+    ["Offset of field: drm_virtgpu_resource_read_blob::offset"]
+        [::std::mem::offset_of!(drm_virtgpu_resource_read_blob, offset) - 8usize];
+    ["Offset of field: drm_virtgpu_resource_read_blob::size"]
+        [::std::mem::offset_of!(drm_virtgpu_resource_read_blob, size) - 16usize];
+    ["Offset of field: drm_virtgpu_resource_read_blob::data"]
+        [::std::mem::offset_of!(drm_virtgpu_resource_read_blob, data) - 24usize];
 };
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
