@@ -48,6 +48,8 @@ use crate::{
 
 mod wayland;
 
+const MAX_WAYLAND_MESSAGE_SIZE: usize = 65535;
+
 #[allow(unused_variables, dead_code)]
 pub struct ClientChannel {
     local: ClientConnection,
@@ -186,7 +188,7 @@ impl ClientChannel {
 
             node,
             drm,
-            remote_data: Buffer::new(MAX_BYTES_OUT * 2),
+            remote_data: Buffer::new(MAX_WAYLAND_MESSAGE_SIZE + MAX_BYTES_OUT),
             remote_fds: VecDeque::new(),
 
             query_ring,
@@ -463,8 +465,8 @@ impl EventSource for ClientChannel {
             }
 
             let ring_slice = unsafe {
-                slice::from_raw_parts(
-                    self.channel_ring.map as *const u8,
+                slice::from_raw_parts_mut(
+                    self.channel_ring.map as *mut u8,
                     *PAGE_SIZE.get().unwrap(),
                 )
             };
@@ -474,6 +476,7 @@ impl EventSource for ClientChannel {
             .unwrap();
 
             match hdr.cmd {
+                0 => {}
                 CROSS_DOMAIN_CMD_RECEIVE => {
                     let cmd = CrossDomainSendReceive::ref_from_bytes(
                         &ring_slice[0..mem::size_of::<CrossDomainSendReceive>()],
@@ -526,14 +529,19 @@ impl EventSource for ClientChannel {
                     self.remote_data.advance(data.len());
                     self.remote_fds.extend(fds.into_iter());
 
-                    while let Some((msg, obj)) = try_read_message(
-                        &mut self.remote_data,
-                        &mut self.remote_fds,
-                        &self.local.map,
-                    )
-                    .inspect_err(|err| debug!("end of messages: {:?}", err))
-                    .ok()
-                    {
+                    loop {
+                        let (msg, obj) = match try_read_message(
+                            &mut self.remote_data,
+                            &mut self.remote_fds,
+                            &self.local.map,
+                        ) {
+                            Ok(Some((msg, obj))) => (msg, obj),
+                            Ok(None) => continue,
+                            Err(err) => {
+                                debug!("end of messages: {:?}", err);
+                                break;
+                            }
+                        };
                         // NOTE: Do not and_then the filtering, the loop must continue if we skip a message!
                         if let Some(msg) = self
                             .protocol_state
@@ -580,6 +588,7 @@ impl EventSource for ClientChannel {
                 }
             }
 
+            ring_slice[..mem::size_of::<CrossDomainHeader>()].fill(0);
             poll(drm, &self.channel_ring).context("drm poll failed")?;
 
             Ok(res)
@@ -713,7 +722,7 @@ fn try_read_message(
     buffer: &mut Buffer<u8>,
     fds: &mut VecDeque<OwnedFd>,
     obj_map: &ObjectMap<Data>,
-) -> Result<(Message<u32, OwnedFd>, Object<Data>), MessageParseError> {
+) -> Result<Option<(Message<u32, OwnedFd>, Object<Data>)>, MessageParseError> {
     let (msg, read_data) = {
         let data = buffer.get_contents();
         if data.len() < 2 * 4 {
@@ -723,6 +732,12 @@ fn try_read_message(
         let word_2 = u32::from_ne_bytes([data[4], data[5], data[6], data[7]]);
         let opcode = (word_2 & 0x0000_FFFF) as u16;
         let len = (word_2 >> 16) as usize;
+        if len < 2 * 4 {
+            return Err(MessageParseError::Malformed);
+        }
+        if len > data.len() {
+            return Err(MessageParseError::MissingData);
+        }
 
         let Some(obj) = obj_map.find(object_id) else {
             // This *really* should not happen, as e.g. incoming events for destroyed objects
@@ -730,7 +745,8 @@ fn try_read_message(
             error!(
                 "try_read_message: could not find object id {object_id} for msg (op={opcode}, len={len}), trying to skip",
             );
-            if fds.len() != 0 {
+            let has_fds = !fds.is_empty();
+            if has_fds {
                 // FDs act as receive barriers, so they *should* belong to the first message we see in a recvmsg.
                 // If these semantics hold with the virtgpu transport, this might even work, but scream extra loudly nonetheless.
                 error!(
@@ -740,7 +756,10 @@ fn try_read_message(
                 fds.clear();
             }
             buffer.offset(len);
-            return Err(MessageParseError::Malformed);
+            if has_fds {
+                return Err(MessageParseError::Malformed);
+            }
+            return Ok(None);
         };
         if let Some(sig) = obj
             .interface
@@ -760,5 +779,5 @@ fn try_read_message(
 
     buffer.offset(read_data);
 
-    Ok(msg)
+    Ok(Some(msg))
 }
