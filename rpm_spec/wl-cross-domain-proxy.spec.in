@@ -1,0 +1,73 @@
+Name:           qubes-wl-cross-domain-proxy
+Version:        @VERSION@
+Release:        @REL@%{?dist}
+Summary:        Wayland proxy over virtio-gpu cross-domain
+
+Group:          Qubes
+Vendor:         Invisible Things Lab
+License:        MIT AND BSD-3-Clause
+URL:            http://www.qubes-os.org
+
+BuildRequires:  cargo
+BuildRequires:  gcc
+BuildRequires:  rust >= 1.87
+BuildRequires:  systemd-rpm-macros
+%{?systemd_requires}
+
+Source0:        %{name}-%{version}.tar.gz
+ExclusiveArch:  x86_64
+
+%description
+Proxies Wayland connections from the qube to the backend through the
+virtio-gpu cross-domain context.
+
+%prep
+%autosetup
+cp src/cross_domain/LICENSE LICENSE.cross-domain
+mkdir -p .cargo
+cat vendor.toml >> .cargo/config.toml
+
+%build
+export RUSTFLAGS="%{build_rustflags}"
+cargo build --offline --locked --release
+
+%install
+install -D -m 0755 target/release/wl-cross-domain-proxy %{buildroot}%{_bindir}/qubes-wl-cross-domain-proxy
+install -D -m 0644 99-qubes-virtio-gpu.rules %{buildroot}%{_udevrulesdir}/99-qubes-virtio-gpu.rules
+install -D -m 0644 qubes-unsoftware-rendering.service %{buildroot}%{_unitdir}/qubes-unsoftware-rendering.service
+install -D -m 0644 70-qubes-wayland.system.preset %{buildroot}%{_presetdir}/70-qubes-wayland.preset
+install -D -m 0644 qubes-wl-cross-domain-proxy.service %{buildroot}%{_userunitdir}/qubes-wl-cross-domain-proxy.service
+install -D -m 0644 qubes-wl-cross-domain-proxy.socket %{buildroot}%{_userunitdir}/qubes-wl-cross-domain-proxy.socket
+install -D -m 0644 70-qubes-wayland.user.preset %{buildroot}%{_userpresetdir}/70-qubes-wayland.preset
+install -D -m 0644 qubes-wayland.sh %{buildroot}/etc/profile.d/qubes-wayland.sh
+
+%check
+export RUSTFLAGS="%{build_rustflags}"
+cargo test --offline --locked --release
+
+%files
+%license LICENSE LICENSE.cross-domain
+%doc README.md
+%{_bindir}/qubes-wl-cross-domain-proxy
+%{_udevrulesdir}/99-qubes-virtio-gpu.rules
+%{_unitdir}/qubes-unsoftware-rendering.service
+%{_presetdir}/70-qubes-wayland.preset
+%{_userunitdir}/qubes-wl-cross-domain-proxy.service
+%{_userunitdir}/qubes-wl-cross-domain-proxy.socket
+%{_userpresetdir}/70-qubes-wayland.preset
+/etc/profile.d/qubes-wayland.sh
+
+%post
+%systemd_post qubes-unsoftware-rendering.service
+%systemd_user_post qubes-wl-cross-domain-proxy.service qubes-wl-cross-domain-proxy.socket
+
+%preun
+%systemd_preun qubes-unsoftware-rendering.service
+%systemd_user_preun qubes-wl-cross-domain-proxy.service qubes-wl-cross-domain-proxy.socket
+
+%postun
+%systemd_postun qubes-unsoftware-rendering.service
+%systemd_user_postun qubes-wl-cross-domain-proxy.service qubes-wl-cross-domain-proxy.socket
+
+%changelog
+@CHANGELOG@
