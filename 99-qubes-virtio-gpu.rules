@@ -1,0 +1,1 @@
+SUBSYSTEM=="drm", KERNEL=="renderD*", ATTRS{devtype}=="virtio_mmio", TAG+="systemd", SYMLINK+="dri/render-virtio"

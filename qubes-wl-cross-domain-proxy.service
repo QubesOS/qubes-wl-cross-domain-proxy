@@ -1,0 +1,10 @@
+[Unit]
+Description=Qubes Wayland proxy server
+BindsTo=dev-dri-render\x2dvirtio.device
+Requires=qubes-wl-cross-domain-proxy.socket
+After=dev-dri-render\x2dvirtio.device
+ConditionPathExists=!/run/qubes-service/lightdm
+ConditionGroup=qubes
+
+[Service]
+ExecStart=/usr/bin/qubes-wl-cross-domain-proxy --listen-fd

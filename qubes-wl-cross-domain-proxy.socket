@@ -1,0 +1,14 @@
+[Unit]
+Description=Qubes Wayland proxy server socket
+PartOf=qubes-wl-cross-domain-proxy.service
+BindsTo=dev-dri-render\x2dvirtio.device
+After=dev-dri-render\x2dvirtio.device
+ConditionPathExists=!/run/qubes-service/lightdm
+ConditionGroup=qubes
+
+[Socket]
+FileDescriptorName=wayland
+ListenStream=%t/wayland-q
+
+[Install]
+WantedBy=dev-dri-render\x2dvirtio.device

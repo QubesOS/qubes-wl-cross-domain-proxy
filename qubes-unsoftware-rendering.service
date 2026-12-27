@@ -1,0 +1,13 @@
+[Unit]
+Description=Unset software-rendering when virtio-gpu exists (hack)
+BindsTo=dev-dri-render\x2dvirtio.device
+Requires=qubes-sysinit.service
+After=dev-dri-render\x2dvirtio.device qubes-sysinit.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=true
+ExecStart=rm -f /run/qubes-service/software-rendering
+
+[Install]
+WantedBy=dev-dri-render\x2dvirtio.device
