@@ -3,9 +3,9 @@ name = "wl-cross-domain-proxy"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-authors = ["Victoria Brekenfeld <codeberg@drakulix.de>"]
+authors = ["Victoria Brekenfeld <codeberg@drakulix.de>", "Val Packett <val@invisiblethingslab.com>"]
 readme = "README.md"
-repository = "https://codeberg.org/drakulix/wl-cross-domain-proxy"
+repository = "https://github.com/QubesOS/qubes-wl-cross-domain-proxy"
 keywords = ["wayland", "virtio", "cross-domain"]
 rust-version = "1.87"
 
